@@ -23,7 +23,9 @@ cp "$root/Sources/RemoteBuddyHIDHelper/com.zfdang.remote-buddy.hid-helper.plist"
     "$work/payload/Library/LaunchDaemons/com.zfdang.remote-buddy.hid-helper.plist"
 chmod 644 "$work/payload/Library/LaunchDaemons/com.zfdang.remote-buddy.hid-helper.plist"
 cp "$root/scripts/hid-helper-package/"{preinstall,postinstall} "$work/scripts/"
-chmod 755 "$work/scripts/"*
+cp "$root/scripts/installation-common.sh" "$work/scripts/installation-common.sh"
+chmod 755 "$work/scripts/preinstall" "$work/scripts/postinstall"
+chmod 644 "$work/scripts/installation-common.sh"
 pkgbuild --analyze --root "$work/payload" "$work/components.plist"
 python3 - "$work/components.plist" <<'PY'
 import plistlib, sys

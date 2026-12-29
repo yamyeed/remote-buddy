@@ -1,7 +1,10 @@
 #!/bin/bash
 set -euo pipefail
+source "$(dirname "$0")/installation-common.sh"
 helper="/Library/Application Support/RemoteBuddy/Remote Buddy HID Helper.app"
 plist="/Library/LaunchDaemons/com.zfdang.remote-buddy.hid-helper.plist"
+buddy_check_bundle "$helper" com.zfdang.remote-buddy.hid-helper
+/usr/bin/xattr -dr -s com.apple.quarantine "$helper" 2>/dev/null || true
 /usr/sbin/chown -R root:wheel "$helper"
 /usr/sbin/chown root:wheel "$plist"
 /bin/chmod 644 "$plist"
