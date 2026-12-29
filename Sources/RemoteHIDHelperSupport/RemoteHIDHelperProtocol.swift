@@ -45,6 +45,7 @@ public enum RemoteHIDHelper {
         (0x620A, 0x0407), // G10S Pro BT / T1
         (0x2717, 0x32B8), // Xiaomi RC001 / RC003
         (0x18D1, 0x9450), // Google G9N9N
+        (0x18D1, 0x9451), // Google Streamer GY3LE
     ]
 
     public struct PingResponse: Codable, Sendable, Equatable {
@@ -144,7 +145,7 @@ public enum RemoteHIDHelper {
     }
 
     public static func isAllowedDevice(vendorID: Int, productID: Int, transport: String) -> Bool {
-        if vendorID == 0x05AC {
+        if vendorID == 0x05AC || vendorID == 0x004C {
             return false
         }
         let upperTransport = transport.uppercased()

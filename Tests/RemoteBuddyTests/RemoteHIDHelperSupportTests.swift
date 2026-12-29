@@ -28,10 +28,24 @@ struct RemoteHIDHelperSupportTests {
             )
         )
         #expect(
+            RemoteHIDHelper.isAllowedDevice(
+                vendorID: 0x18D1,
+                productID: 0x9451,
+                transport: "Bluetooth Low Energy"
+            )
+        )
+        #expect(
             !RemoteHIDHelper.isAllowedDevice(
                 vendorID: 0x05AC,
                 productID: 0x024F,
                 transport: "Bluetooth"
+            )
+        )
+        #expect(
+            !RemoteHIDHelper.isAllowedDevice(
+                vendorID: 0x004C,
+                productID: 0x0269,
+                transport: "Bluetooth Low Energy"
             )
         )
         for blockedTransport in ["SPI", "spi", "FIFO", "AID"] {

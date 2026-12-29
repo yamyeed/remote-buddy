@@ -31,7 +31,7 @@
 | RC003（2717:32B8）日志中的独占错误为 -536870207，即 `0xe00002c1` | 该次请求因权限不足被拒绝 | 该接口的主用途及经 helper 独占后的实机效果（当前设备未在线） |
 | macOS 15.8.4 上，G10S Pro BT（`620A:0407` / `G10_REMOTE`）主用途为 `01/06`，`is_keyboard=true, is_pointing=true`；普通进程 `uid=501 + granted` 独占返回 `0xe00002c1` | 结果符合 Apple 对键盘类接口的特权检查 | — |
 | 同一台 macOS 15.8.4 上，通过 `.pkg` 安装固定自签名（`68d4550c...`）的 `Remote Buddy HID Helper.app`（`/Library/LaunchDaemons`）后：首次需手动将 helper 加入「输入监控」；重启进程后普通用户主程序经双向签名校验 XPC 独占 G10S 返回 `0 (kIOReturnSuccess)`，音量/静音/按键系统完全无响应 | **无需 Apple Developer ID，单一 root helper 路径在 macOS 15 上端到端成立** | T1 背面键盘验收、主程序崩溃后按住鼠标左键/按键恢复 |
-| 固定自签名 `.pkg` 从 `26.12.29 (1253)` 覆盖升级到 `99.0.1 (99.0.1)` 后，未触碰系统设置，`listen_access` 仍为 `granted(0)` 且无 `sudo` XPC 独占直接返回 `0 (kIOReturnSuccess)` | **固定自签名证书下 `.pkg` 升级不掉权限**；Sparkle 升级主程序不触碰 helper | 更大版本跨度与卸载重装后的行为 |
+| 固定自签名 `.pkg` 从 `26.12.29 (1253)` 覆盖升级到 `99.0.1 (99.0.1)` 后，未触碰系统设置，`listen_access` 仍为 `granted(0)` 且无 `sudo` XPC 独占直接返回 `0 (kIOReturnSuccess)` | **固定自签名证书下 `.pkg` 升级不掉权限**；Sparkle 推送组合 `.pkg`，升级时同步更新主程序、音频驱动和 helper，且固定自签名证书下输入监控权限保持不掉 | 更大版本跨度与卸载重装后的行为 |
 
 参考 Apple 的[键盘判定](https://github.com/apple-oss-distributions/IOHIDFamily/blob/main/IOHIDFamily/IOHIDLibUserClient.cpp#L484-L487)和[独占权限检查](https://github.com/apple-oss-distributions/IOHIDFamily/blob/main/IOHIDFamily/IOHIDLibUserClient.cpp#L700-L724)。公开源码用于解释现象，具体系统版本仍需实测。
 
