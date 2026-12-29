@@ -119,7 +119,7 @@ enum G10SProBTDescriptor {
         protocolFamily: .g10sProBT,
         standardHIDIdentity: .g10sProBT,
         requiresPowerKeySuppressionForHIDMonitoring: true,
-        allowsHIDSeizure: false,
+        allowsHIDSeizure: true,
         hasHardwareVoiceKey: false,
         supportsSmartToggleVoiceButton: false,
         supportsBluetoothLogKeyRecovery: false,

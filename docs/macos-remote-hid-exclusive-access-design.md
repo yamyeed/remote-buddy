@@ -1,6 +1,6 @@
 # macOS 遥控器独占访问与统一按键处理设计
 
-**状态：设计提案，尚未实现。** 当前行为见[按键处理全流程](macos-button-handling.md)。范围为 macOS。
+**状态：实验验证通过，正在按单一后台服务路径集成。** 当前行为见[按键处理全流程](macos-button-handling.md)。范围为 macOS。
 
 ## 1. 目标与判断标准
 
@@ -28,26 +28,30 @@
 
 | 证据 | 可以得出的结论 | 尚待验证 |
 | --- | --- | --- |
-| RC003（2717:32B8）日志中的独占错误为 -536870207，即 `0xe00002c1` | 该次请求因权限不足被拒绝 | 该接口的主用途及特权访问结果，不能仅凭同一错误码认定根因相同 |
-| macOS 15.8.4 上，G10S Pro BT（G10_REMOTE）主用途为 01/06，普通进程可共享，独占返回 `0xe00002c1`。同一程序可独占 G9N9N（0C/01） | 结果符合 Apple 对键盘类接口的特权检查 | G10S 在具备输入监控授权的特权进程中能否独占 |
-| 临时 root 进程打开 G10S，独占、共享均返回 `0xe00002e2`，TCC 日志显示其输入监控请求被拒绝 | 提升进程权限不能代替用户的隐私授权 | 正式服务身份、签名、升级后授权的稳定性 |
+| RC003（2717:32B8）日志中的独占错误为 -536870207，即 `0xe00002c1` | 该次请求因权限不足被拒绝 | 该接口的主用途及经 helper 独占后的实机效果（当前设备未在线） |
+| macOS 15.8.4 上，G10S Pro BT（`620A:0407` / `G10_REMOTE`）主用途为 `01/06`，`is_keyboard=true, is_pointing=true`；普通进程 `uid=501 + granted` 独占返回 `0xe00002c1` | 结果符合 Apple 对键盘类接口的特权检查 | — |
+| 同一台 macOS 15.8.4 上，通过 `.pkg` 安装固定自签名（`68d4550c...`）的 `Remote Buddy HID Helper.app`（`/Library/LaunchDaemons`）后：首次需手动将 helper 加入「输入监控」；重启进程后普通用户主程序经双向签名校验 XPC 独占 G10S 返回 `0 (kIOReturnSuccess)`，音量/静音/按键系统完全无响应 | **无需 Apple Developer ID，单一 root helper 路径在 macOS 15 上端到端成立** | T1 背面键盘验收、主程序崩溃后按住鼠标左键/按键恢复 |
+| 固定自签名 `.pkg` 从 `26.12.29 (1253)` 覆盖升级到 `99.0.1 (99.0.1)` 后，未触碰系统设置，`listen_access` 仍为 `granted(0)` 且无 `sudo` XPC 独占直接返回 `0 (kIOReturnSuccess)` | **固定自签名证书下 `.pkg` 升级不掉权限**；Sparkle 升级主程序不触碰 helper | 更大版本跨度与卸载重装后的行为 |
 
 参考 Apple 的[键盘判定](https://github.com/apple-oss-distributions/IOHIDFamily/blob/main/IOHIDFamily/IOHIDLibUserClient.cpp#L484-L487)和[独占权限检查](https://github.com/apple-oss-distributions/IOHIDFamily/blob/main/IOHIDFamily/IOHIDLibUserClient.cpp#L700-L724)。公开源码用于解释现象，具体系统版本仍需实测。
 
 ## 3. 设计决策
 
-优先沿用普通进程独占。仅在必要且用户同意时，尝试由系统服务代为打开设备。独占成功后在连接期间保持访问，按实际报文分流。飞鼠开关、前台应用变化和手势切换都不重新打开设备。
+采用 **单一后台服务路径**：`Remote Buddy HID Helper.app`（`com.zfdang.remote-buddy.hid-helper`，`root:wheel`）作为必要组件随 `.pkg` 安装到 `/Library/Application Support/RemoteBuddy/Remote Buddy HID Helper.app`，由 `/Library/LaunchDaemons/com.zfdang.remote-buddy.hid-helper.plist`（`MachServices`）按需拉起，无活跃 XPC 连接 5 秒后自动退出。
+
+- 主程序 `HIDRemoteMonitor` 不再直接调用 `IOHIDDeviceOpen`，仅保留只读 `IOHIDManager` 做热插拔发现与元数据读取，所有设备打开与独占统一经由 `Remote Buddy HID Helper.app`。
+- 双向 XPC 校验通过公开 API `NSXPCConnection.setCodeSigningRequirement` 绑定项目固定发布证书叶指纹（`identifier "..." and certificate leaf = H"<sha1>"`）。
+- 独占成功后在连接期间保持访问，按实际报文分流。飞鼠开关、前台应用变化和手势切换都不重新打开设备。
 
 ```text
 已确认的遥控器 HID 接口
-    ├─ 主程序直接独占 ─────────────────┐
-    ├─ 可选服务独占 ── 受限 XPC ───────┤ 同一接口同时只选一条路径
-    └─ 共享监控（系统也可能响应）──────┘
+    └─ 主程序只读发现 ─→ Remote Buddy HID Helper (root LaunchDaemon, MachServices 按需拉起)
+                         └─ 受限双向签名校验 XPC（独占或监控打开，空闲 5s 退出）
                                      ↓
 厂商 GATT / 已授权恢复路径 ──→ 确认设备、会话和来源，解析报告
     ├─ 普通键 → 去重 → 手势 → 全局或应用映射 → 执行、直通或丢弃
     ├─ 语音控制 → 现有语音会话
-    └─ 飞鼠和背面键盘 → 仅在独占时由应用转发
+    └─ 飞鼠和背面键盘 → 仅在独占且输出就绪时由应用转发
 ```
 
 ### 3.1 接入状态与降级

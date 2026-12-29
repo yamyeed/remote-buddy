@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.zfdang.remote-buddy.hid-helper</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>/Library/Application Support/RemoteBuddy/Remote Buddy HID Helper.app/Contents/MacOS/RemoteBuddyHIDHelper</string>
+    </array>
+    <key>MachServices</key>
+    <dict>
+        <key>com.zfdang.remote-buddy.hid-helper</key>
+        <true/>
+    </dict>
+    <key>AssociatedBundleIdentifiers</key>
+    <array>
+        <string>com.zfdang.remote-buddy</string>
+    </array>
+    <key>ProcessType</key>
+    <string>Interactive</string>
+</dict>
+</plist>

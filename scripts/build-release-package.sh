@@ -7,19 +7,33 @@ cd "$root"
 : "${RELEASE_PACKAGE_VERSION:?Run release-metadata.sh first}"
 app="$root/dist/Remote Buddy.app"
 driver="$root/dist/RemoteBuddyMic.driver"
+hid_helper="$root/dist/Remote Buddy HID Helper.app"
 codesign --verify --deep --strict "$app"
 codesign --verify --deep --strict "$driver"
+codesign --verify --deep --strict "$hid_helper"
 work="$(mktemp -d "$root/.build/release-package.XXXXXX")"
 trap 'rm -rf "$work"' EXIT
-mkdir -p "$work/payload/Applications" "$work/payload/Library/Audio/Plug-Ins/HAL" "$work/scripts" "$root/dist/release"
+mkdir -p "$work/payload/Applications" \
+    "$work/payload/Library/Audio/Plug-Ins/HAL" \
+    "$work/payload/Library/Application Support/RemoteBuddy" \
+    "$work/payload/Library/LaunchDaemons" \
+    "$work/scripts" "$root/dist/release"
 ditto "$app" "$work/payload/Applications/Remote Buddy.app"
 ditto "$driver" "$work/payload/Library/Audio/Plug-Ins/HAL/RemoteBuddyMic.driver"
+ditto "$hid_helper" "$work/payload/Library/Application Support/RemoteBuddy/Remote Buddy HID Helper.app"
+cp Sources/RemoteBuddyHIDHelper/com.zfdang.remote-buddy.hid-helper.plist \
+    "$work/payload/Library/LaunchDaemons/com.zfdang.remote-buddy.hid-helper.plist"
+chmod 644 "$work/payload/Library/LaunchDaemons/com.zfdang.remote-buddy.hid-helper.plist"
 cp scripts/driver-package/preinstall scripts/installation-common.sh "$work/scripts/"
 cp scripts/app-package/postinstall "$work/scripts/postinstall"
 cp scripts/driver-package/postinstall "$work/scripts/driver-postinstall"
+cp scripts/hid-helper-package/preinstall "$work/scripts/hid-helper-preinstall"
+cp scripts/hid-helper-package/postinstall "$work/scripts/hid-helper-postinstall"
 chmod 755 "$work/scripts/preinstall"
 chmod 755 "$work/scripts/postinstall"
 chmod 755 "$work/scripts/driver-postinstall"
+chmod 755 "$work/scripts/hid-helper-preinstall"
+chmod 755 "$work/scripts/hid-helper-postinstall"
 chmod 644 "$work/scripts/installation-common.sh"
 # Disable bundle relocation: always update the canonical /Applications copy.
 pkgbuild --analyze --root "$work/payload" "$work/components.plist"

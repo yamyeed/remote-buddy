@@ -13,7 +13,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parent.parent
 
 
-def build(identity_directory, configuration):
+def build(identity_directory, configuration, with_hid_helper=False):
     archive = identity_directory / 'release-signing.p12'
     password = identity_directory / 'password.txt'
     if not archive.is_file() or not password.is_file():
@@ -47,13 +47,21 @@ def build(identity_directory, configuration):
         if signing_environment.keys() != {'CODE_SIGN_IDENTITY', 'CODE_SIGN_KEYCHAIN'}:
             raise RuntimeError('Fixed signing identity was not prepared')
         build_environment.update(signing_environment)
-        for script in ('build-app.sh', 'build-driver.sh'):
+        scripts = ['build-app.sh', 'build-driver.sh']
+        if with_hid_helper:
+            scripts.append('build-hid-helper.sh')
+        for script in scripts:
             subprocess.run(['bash', str(ROOT / 'scripts' / script)],
                            cwd=ROOT, env=build_environment, check=True)
-        subprocess.run([sys.executable, str(ROOT / 'scripts/verify-release-signing.py')],
-                       cwd=ROOT, env=build_environment, check=True)
+        verify_command = [sys.executable, str(ROOT / 'scripts/verify-release-signing.py')]
+        if with_hid_helper:
+            verify_command.append('--include-hid-helper')
+        subprocess.run(verify_command, cwd=ROOT, env=build_environment, check=True)
         subprocess.run(['bash', str(ROOT / 'scripts/build-driver-package.sh')],
                        cwd=ROOT, env=build_environment, check=True)
+        if with_hid_helper:
+            subprocess.run(['bash', str(ROOT / 'scripts/build-hid-helper-package.sh')],
+                           cwd=ROOT, env=build_environment, check=True)
     finally:
         subprocess.run([sys.executable, str(helper), 'cleanup'], env=cleanup_environment, check=False)
         if (temporary / 'remote-buddy-signing/state.json').exists():
@@ -67,9 +75,11 @@ def main():
     parser.add_argument('--identity-directory', type=Path,
         default=Path.home() / 'Library/Application Support/RemoteBuddySigning')
     parser.add_argument('--configuration', choices=('debug', 'release'), default='debug')
+    parser.add_argument('--with-hid-helper', action='store_true',
+        help='Also build, verify, and package the experimental Remote Buddy HID Helper daemon.')
     arguments = parser.parse_args()
     try:
-        build(arguments.identity_directory, arguments.configuration)
+        build(arguments.identity_directory, arguments.configuration, with_hid_helper=arguments.with_hid_helper)
     except (OSError, ValueError, RuntimeError, subprocess.CalledProcessError):
         # Exception details or child environments can contain credentials.
         print('Fixed-identity local build failed; signing credentials were not printed.', file=sys.stderr)

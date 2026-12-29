@@ -40,26 +40,65 @@ extension HIDRemoteMonitor {
     }
 
     func probeDevice(_ device: IOHIDDevice) {
-        guard !probedDevices.contains(where: { CFEqual($0, device) }) else { return }
-        let monitorResult = IOHIDDeviceOpen(device, IOOptionBits(kIOHIDOptionsTypeNone))
-        guard monitorResult == kIOReturnSuccess else {
-            let karabinerInstalled = karabinerElementsInstalled()
-            updateStatus(Self.deviceOpenFailureMessage(
-                result: monitorResult,
-                karabinerElementsInstalled: karabinerInstalled
-            ))
-            if let reason = Self.deviceOpenFailureLogReason(result: monitorResult) {
-                AppLogger.shared.write(
-                    "HID DEVICE PROBE BLOCKED reason=\(reason) " +
-                        "karabiner_installed=\(karabinerInstalled) monitor=\(monitorResult)"
+        let entryID = Self.registryEntryID(for: device)
+        guard entryID != 0,
+              probedHelperSessions[entryID] == nil,
+              !probedDevices.contains(where: { CFEqual($0, device) })
+        else { return }
+        let token = UUID().uuidString
+        probedHelperSessions[entryID] = (device, token)
+        helperClient.openInterface(
+            entryID: entryID,
+            exclusive: false,
+            sessionToken: token,
+            onReport: { [weak self] reportID, data, monotonicNanos in
+                guard let self,
+                      let session = self.probedHelperSessions[entryID],
+                      session.token == token
+                else { return }
+                self.handleHelperReport(
+                    from: session.device,
+                    reportID: reportID,
+                    data: data,
+                    timestampNanoseconds: monotonicNanos
                 )
+            },
+            onDisconnect: { [weak self] in
+                guard let self,
+                      let session = self.probedHelperSessions[entryID],
+                      session.token == token
+                else { return }
+                self.probedHelperSessions.removeValue(forKey: entryID)
+                self.probedDevices.removeAll { CFEqual($0, session.device) }
+                self.diagnosticLogger("HID DEVICE probe_removed reason=helper_disconnected")
+            },
+            completion: { [weak self] response, helperFailure in
+                guard let self else { return }
+                guard self.probedHelperSessions[entryID]?.token == token else {
+                    if response?.status == kIOReturnSuccess {
+                        self.helperClient.releaseInterface(entryID: entryID, sessionToken: token)
+                    }
+                    return
+                }
+                if let helperFailure {
+                    self.probedHelperSessions.removeValue(forKey: entryID)
+                    self.handleHelperUnavailable(helperFailure, context: "probe")
+                    return
+                }
+                guard let response else {
+                    self.probedHelperSessions.removeValue(forKey: entryID)
+                    self.handleHelperUnavailable(.unreachable("missing_open_response"), context: "probe")
+                    return
+                }
+                guard response.status == kIOReturnSuccess else {
+                    self.probedHelperSessions.removeValue(forKey: entryID)
+                    self.updateDeviceOpenFailureStatus(result: response.status, context: "probe")
+                    return
+                }
+                self.probedDevices.append(device)
+                self.diagnosticLogger("HID DEVICE probing mode=helper_monitored")
             }
-            diagnosticLogger("HID DEVICE PROBE FAILED monitor=\(monitorResult)")
-            return
-        }
-        probedDevices.append(device)
-        registerDeviceReportCallbackIfNeeded(device)
-        diagnosticLogger("HID DEVICE probing mode=monitored")
+        )
     }
 
     private func hidConnectionMetadataSuffix(for device: IOHIDDevice) -> String {
@@ -77,14 +116,26 @@ extension HIDRemoteMonitor {
             return false
         }
         let selectedDevice = probedDevices.remove(at: selectedIndex)
+        let selectedEntryID = Self.registryEntryID(for: selectedDevice)
         let metadataSuffix = hidConnectionMetadataSuffix(for: selectedDevice)
-        probedDevices.forEach {
-            unregisterDeviceReportCallback($0)
-            IOHIDDeviceClose($0, IOOptionBits(kIOHIDOptionsTypeNone))
+        for (entryID, session) in probedHelperSessions where entryID != selectedEntryID {
+            helperClient.releaseInterface(entryID: entryID, sessionToken: session.token)
         }
+        let selectedSession = probedHelperSessions.removeValue(forKey: selectedEntryID)
+        probedHelperSessions.removeAll()
         probedDevices.removeAll()
         cachedDeviceMetadata.removeAll()
+        let family = resolvedReportFamily(for: selectedDevice, metadata: metadata(for: selectedDevice))?.family ?? .xiaomi
+        let outputReady = KeyboardInjector.isAccessibilityTrusted
+        if Self.shouldAttemptSeizure(for: family, outputReady: outputReady) {
+            if let selectedSession {
+                helperClient.releaseInterface(entryID: selectedEntryID, sessionToken: selectedSession.token)
+            }
+            return activateDevice(selectedDevice, fingerprint: fingerprint)
+        }
         activeDevice = selectedDevice
+        activeHelperEntryID = selectedSession == nil ? nil : selectedEntryID
+        activeHelperSessionToken = selectedSession?.token
         deviceFingerprint = fingerprint
         deviceAccessMode = .monitored(seizeError: nil)
         updateStatus(LocalizedMessage(
@@ -92,7 +143,7 @@ extension HIDRemoteMonitor {
                 ? "button_mapping.status.connected_fallback"
                 : "button_mapping.status.connected_system_actions_may_remain"
         ))
-        AppLogger.shared.write("HID CONNECTED mode=probed\(metadataSuffix)")
+        AppLogger.shared.write("HID CONNECTED mode=probed_helper\(metadataSuffix)")
         onDeviceConnected?(profileID, fingerprint)
         return true
     }
@@ -104,7 +155,17 @@ extension HIDRemoteMonitor {
     }
 
     nonisolated static func shouldAttemptSeizure(for family: RemoteProtocolFamily) -> Bool {
-        RemoteCatalog.allowsHIDSeizure(for: family)
+        shouldAttemptSeizure(for: family, outputReady: true)
+    }
+
+    nonisolated static func shouldAttemptSeizure(
+        for family: RemoteProtocolFamily,
+        outputReady: Bool
+    ) -> Bool {
+        if family == .g10sProBT {
+            return outputReady && RemoteCatalog.allowsHIDSeizure(for: family)
+        }
+        return RemoteCatalog.allowsHIDSeizure(for: family)
     }
 
     nonisolated static func openDevice(
@@ -127,66 +188,168 @@ extension HIDRemoteMonitor {
         return .monitored(seizeAttemptResult: seizeAttemptResult)
     }
 
+    private func handleHelperReport(
+        from device: IOHIDDevice,
+        reportID: UInt32,
+        data: Data,
+        timestampNanoseconds: UInt64
+    ) {
+        if currentReportFamily == .g10sProBT,
+           deviceAccessMode == .seized,
+           reportID == G10SProBTProtocol.mouseReportID,
+           let mouseReport = G10SProBTProtocol.decodeMouseReport(reportID: reportID, data: data) {
+            airMouseForwarder.process(report: mouseReport)
+            return
+        }
+        handleReport(
+            from: device,
+            reportID: reportID,
+            data: data,
+            origin: .iohid,
+            timestampNanoseconds: timestampNanoseconds,
+            path: .device
+        )
+    }
+
+    private func handleHelperUnavailable(_ status: RemoteHIDHelperStatus, context: String) {
+        let token: String
+        switch status {
+        case .unknown: token = "unknown"
+        case .notInstalled: token = "not_installed"
+        case .unsignedBuild: token = "unsigned_build"
+        case let .protocolMismatch(expected, actual, _): token = "protocol_mismatch(expected=\(expected),actual=\(actual))"
+        case let .unreachable(reason): token = "unreachable(\(AppLogger.stableToken(reason)))"
+        case .needsInputMonitoring: token = "needs_input_monitoring"
+        case .ready: token = "ready"
+        }
+        updateStatus(LocalizedMessage("button_mapping.error.hid_helper_required"))
+        AppLogger.shared.write("HID HELPER UNAVAILABLE context=\(context) status=\(token)")
+        diagnosticLogger("HID HELPER unavailable context=\(context) status=\(token)")
+    }
+
+    private func updateDeviceOpenFailureStatus(result: IOReturn, context: String) {
+        let karabinerInstalled = karabinerElementsInstalled()
+        if let failureMessageKey = Self.deviceOpenFailureMessageKey(
+            result: result,
+            karabinerElementsInstalled: karabinerInstalled
+        ) {
+            let reason = Self.deviceOpenFailureLogReason(result: result) ?? "blocked"
+            updateStatus(LocalizedMessage(failureMessageKey))
+            AppLogger.shared.write(
+                "HID DEVICE OPEN BLOCKED context=\(context) reason=\(reason) " +
+                    "karabiner_installed=\(karabinerInstalled) result=\(result)"
+            )
+            return
+        }
+        updateStatus(LocalizedMessage("button_mapping.error.device_read_failed", arguments: [String(result)]))
+        AppLogger.shared.write("HID DEVICE OPEN FAILED context=\(context) result=\(result)")
+    }
+
     @discardableResult
     func activateDevice(
         _ device: IOHIDDevice,
         fingerprint: String
     ) -> Bool {
-        let family = resolvedReportFamily(for: device, metadata: metadata(for: device))?.family ?? .xiaomi
-        switch Self.openDevice(for: family, openWithOptions: { IOHIDDeviceOpen(device, $0) }) {
-        case .seized:
-            registerDeviceReportCallbackIfNeeded(device)
-            activeDevice = device
-            deviceFingerprint = fingerprint
-            deviceAccessMode = .seized
-            updateStatus(LocalizedMessage("button_mapping.status.connected"))
-            AppLogger.shared.write("HID CONNECTED mode=seized\(hidConnectionMetadataSuffix(for: device))")
-            onDeviceConnected?(profileID, fingerprint)
-            return true
-        case let .monitored(seizeAttemptResult):
-            registerDeviceReportCallbackIfNeeded(device)
-            activeDevice = device
-            deviceFingerprint = fingerprint
-            deviceAccessMode = .monitored(seizeError: seizeAttemptResult)
-            updateStatus(
-                LocalizedMessage(
-                    eventSuppressor.isRunning
-                        ? "button_mapping.status.connected_fallback"
-                        : "button_mapping.status.connected_system_actions_may_remain"
-                )
-            )
-            let metadataSuffix = hidConnectionMetadataSuffix(for: device)
-            AppLogger.shared.write(
-                seizeAttemptResult.map {
-                    "HID CONNECTED mode=monitored " +
-                        AppLogger.errorFields(domain: "io_return", code: Int($0), fieldPrefix: "seize_error") +
-                        metadataSuffix
-                } ?? "HID CONNECTED mode=monitored reason=\(family.rawValue)_passthrough\(metadataSuffix)"
-            )
-            onDeviceConnected?(profileID, fingerprint)
-            return true
-        case let .failed(seizeAttemptResult, monitorResult):
-            let karabinerInstalled = karabinerElementsInstalled()
-            let seizeLabel = seizeAttemptResult.map(String.init) ?? "skipped"
-            if let failureMessageKey = Self.deviceOpenFailureMessageKey(
-                result: monitorResult,
-                karabinerElementsInstalled: karabinerInstalled
-            ) {
-                let reason = Self.deviceOpenFailureLogReason(result: monitorResult) ?? "blocked"
-                updateStatus(LocalizedMessage(failureMessageKey))
-                AppLogger.shared.write(
-                    "HID DEVICE OPEN BLOCKED reason=\(reason) " +
-                        "karabiner_installed=\(karabinerInstalled) " +
-                        "seize=\(seizeLabel) monitor=\(monitorResult)"
-                )
-                return false
-            }
-            updateStatus(LocalizedMessage("button_mapping.error.device_read_failed", arguments: [String(monitorResult)]))
-            AppLogger.shared.write(
-                "HID DEVICE OPEN FAILED seize=\(seizeLabel) monitor=\(monitorResult)"
-            )
+        let entryID = Self.registryEntryID(for: device)
+        guard entryID != 0 else {
+            updateStatus(LocalizedMessage("button_mapping.error.device_open_failed"))
             return false
         }
+        let family = resolvedReportFamily(for: device, metadata: metadata(for: device))?.family ?? .xiaomi
+        let outputReady = KeyboardInjector.isAccessibilityTrusted
+        let shouldSeize = Self.shouldAttemptSeizure(for: family, outputReady: outputReady)
+        if let prevEntry = pendingActivateEntryID, let prevToken = pendingActivateToken {
+            helperClient.releaseInterface(entryID: prevEntry, sessionToken: prevToken)
+        }
+        let token = UUID().uuidString
+        pendingActivateEntryID = entryID
+        pendingActivateToken = token
+        helperClient.openInterface(
+            entryID: entryID,
+            exclusive: shouldSeize,
+            sessionToken: token,
+            onReport: { [weak self] reportID, data, monotonicNanos in
+                guard let self,
+                      self.activeHelperEntryID == entryID,
+                      self.activeHelperSessionToken == token,
+                      let activeDevice = self.activeDevice
+                else { return }
+                self.handleHelperReport(
+                    from: activeDevice,
+                    reportID: reportID,
+                    data: data,
+                    timestampNanoseconds: monotonicNanos
+                )
+            },
+            onDisconnect: { [weak self] in
+                guard let self,
+                      self.activeHelperEntryID == entryID,
+                      self.activeHelperSessionToken == token
+                else { return }
+                self.airMouseForwarder.releaseAllButtons()
+                self.activeHelperEntryID = nil
+                self.activeHelperSessionToken = nil
+                self.activeDevice = nil
+                self.deviceFingerprint = nil
+                self.nativeGoogleIOHIDObserved = false
+                self.resetInputState()
+                self.deviceAccessMode = nil
+                self.updateStatus(LocalizedMessage("button_mapping.status.disconnected"))
+                AppLogger.shared.write("HID DISCONNECTED reason=helper_disconnected")
+            },
+            completion: { [weak self] response, helperFailure in
+                guard let self else { return }
+                guard self.pendingActivateEntryID == entryID, self.pendingActivateToken == token else {
+                    if response?.status == kIOReturnSuccess {
+                        self.helperClient.releaseInterface(entryID: entryID, sessionToken: token)
+                    }
+                    return
+                }
+                self.pendingActivateEntryID = nil
+                self.pendingActivateToken = nil
+                if let helperFailure {
+                    self.handleHelperUnavailable(helperFailure, context: "activate")
+                    return
+                }
+                guard let response else {
+                    self.handleHelperUnavailable(.unreachable("missing_open_response"), context: "activate")
+                    return
+                }
+                guard response.status == kIOReturnSuccess else {
+                    if response.status == kIOReturnNotPermitted {
+                        self.handleHelperUnavailable(
+                            .needsInputMonitoring(bundleVersion: "unknown"),
+                            context: "activate"
+                        )
+                    } else {
+                        self.updateDeviceOpenFailureStatus(result: response.status, context: "activate")
+                    }
+                    return
+                }
+                self.activeDevice = device
+                self.activeHelperEntryID = entryID
+                self.activeHelperSessionToken = token
+                self.deviceFingerprint = fingerprint
+                self.deviceAccessMode = shouldSeize ? .seized : .monitored(seizeError: nil)
+                let metadataSuffix = self.hidConnectionMetadataSuffix(for: device)
+                if shouldSeize {
+                    self.updateStatus(LocalizedMessage("button_mapping.status.connected"))
+                    AppLogger.shared.write("HID CONNECTED mode=seized source=helper\(metadataSuffix)")
+                } else {
+                    self.updateStatus(LocalizedMessage(
+                        self.eventSuppressor.isRunning
+                            ? "button_mapping.status.connected_fallback"
+                            : "button_mapping.status.connected_system_actions_may_remain"
+                    ))
+                    let reason = family == .g10sProBT && !outputReady
+                        ? "g10s_output_not_ready"
+                        : "\(family.rawValue)_passthrough"
+                    AppLogger.shared.write("HID CONNECTED mode=monitored source=helper reason=\(reason)\(metadataSuffix)")
+                }
+                self.onDeviceConnected?(self.profileID, fingerprint)
+            }
+        )
+        return true
     }
 
     enum BTLEServerLogCandidateResolution<Device> {
@@ -196,9 +359,14 @@ extension HIDRemoteMonitor {
 
     func deviceDidRemove(device: IOHIDDevice) {
         cachedDeviceMetadata.removeValue(forKey: ObjectIdentifier(device))
+        let entryID = Self.registryEntryID(for: device)
         if let activeDevice, CFEqual(activeDevice, device) {
-            unregisterDeviceReportCallback(activeDevice)
-            IOHIDDeviceClose(activeDevice, IOOptionBits(kIOHIDOptionsTypeNone))
+            airMouseForwarder.releaseAllButtons()
+            if let helperEntry = activeHelperEntryID, let token = activeHelperSessionToken {
+                helperClient.releaseInterface(entryID: helperEntry, sessionToken: token)
+            }
+            activeHelperEntryID = nil
+            activeHelperSessionToken = nil
             self.activeDevice = nil
             deviceFingerprint = nil
             nativeGoogleIOHIDObserved = false
@@ -208,12 +376,18 @@ extension HIDRemoteMonitor {
             AppLogger.shared.write("HID DISCONNECTED")
             return
         }
+        if let pendingEntry = pendingActivateEntryID, pendingEntry == entryID, let token = pendingActivateToken {
+            helperClient.releaseInterface(entryID: pendingEntry, sessionToken: token)
+            pendingActivateEntryID = nil
+            pendingActivateToken = nil
+        }
+        if let probeSession = probedHelperSessions.removeValue(forKey: entryID) {
+            helperClient.releaseInterface(entryID: entryID, sessionToken: probeSession.token)
+        }
         guard let probeIndex = probedDevices.firstIndex(where: { CFEqual($0, device) }) else {
             return
         }
-        let probedDevice = probedDevices.remove(at: probeIndex)
-        unregisterDeviceReportCallback(probedDevice)
-        IOHIDDeviceClose(probedDevice, IOOptionBits(kIOHIDOptionsTypeNone))
+        probedDevices.remove(at: probeIndex)
         diagnosticLogger("HID DEVICE probe_removed")
     }
 

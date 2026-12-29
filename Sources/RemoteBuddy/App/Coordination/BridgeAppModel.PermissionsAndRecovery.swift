@@ -116,7 +116,20 @@ extension BridgeAppModel {
         DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: workItem)
     }
 
+    func refreshHIDHelperStatus(restartIfDenied: Bool = false) {
+        let previous = hidHelperStatus
+        RemoteHIDHelperClient.shared.refreshStatus(restartIfDenied: restartIfDenied) { [weak self] status in
+            guard let self else { return }
+            self.hidHelperStatus = status
+            if status.isReady, previous != .unknown, !previous.isReady, self.started {
+                AppLogger.shared.write("HID HELPER transitioned_ready=true recovery=apply_settings")
+                self.applyHIDSettings()
+            }
+        }
+    }
+
     func refreshHIDAfterPermissionChange() {
+        refreshHIDHelperStatus(restartIfDenied: false)
         let current = currentPermissionSnapshot()
         // Permission polling can stop before the saved snapshot changes. Recover a deferred
         // key-up whenever permission is available and the voice session has already ended.

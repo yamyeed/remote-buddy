@@ -3,7 +3,7 @@ import Foundation
 @MainActor
 final class G10SProBTHIDAdapter: RemoteHIDProtocolAdapter {
     let family: RemoteProtocolFamily = .g10sProBT
-    let allowsDeviceSeizure = false
+    let allowsDeviceSeizure = true
 
     private(set) var reportUsageState = T1ReportUsageState()
     private(set) var voiceHoldActive = false

@@ -1,0 +1,10 @@
+#!/bin/bash
+set -euo pipefail
+helper="/Library/Application Support/RemoteBuddy/Remote Buddy HID Helper.app"
+plist="/Library/LaunchDaemons/com.zfdang.remote-buddy.hid-helper.plist"
+/usr/sbin/chown -R root:wheel "$helper"
+/usr/sbin/chown root:wheel "$plist"
+/bin/chmod 644 "$plist"
+/bin/launchctl bootout system/com.zfdang.remote-buddy.hid-helper 2>/dev/null || true
+/bin/launchctl bootstrap system "$plist"
+exit 0

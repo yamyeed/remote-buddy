@@ -47,6 +47,28 @@ enum G10SProBTProtocol {
         return candidateNames.contains(normalized)
     }
 
+    struct MouseReport: Equatable, Sendable {
+        let buttons: UInt8
+        let deltaX: Int8
+        let deltaY: Int8
+        let wheel: Int8
+
+        var leftButtonPressed: Bool { (buttons & 0x01) != 0 }
+    }
+
+    static func decodeMouseReport(reportID: UInt32, data: Data) -> MouseReport? {
+        guard reportID == mouseReportID,
+              let payload = stripLeadingReportID(UInt8(mouseReportID), expectedLength: 4, data: data),
+              payload.count >= 4
+        else { return nil }
+        return MouseReport(
+            buttons: payload[0],
+            deltaX: Int8(bitPattern: payload[1]),
+            deltaY: Int8(bitPattern: payload[2]),
+            wheel: Int8(bitPattern: payload[3])
+        )
+    }
+
     enum HIDReportResult: Equatable {
         case usages(Set<UInt16>, voiceHoldPressed: Bool, voiceSearchPressed: Bool?)
         case ignore(voiceSearchPressed: Bool?)

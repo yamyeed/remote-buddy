@@ -20,6 +20,9 @@ enum RemoteBuddyApp {
             }
             return
         }
+        if let probeIndex = CommandLine.arguments.firstIndex(of: "--hid-helper-probe") {
+            RemoteHIDHelperProbeCLI.run(arguments: Array(CommandLine.arguments.dropFirst(probeIndex + 1)))
+        }
 #if DEBUG
         if let screenshotDirectory = ProcessInfo.processInfo.environment[
             "REMOTE_BUDDY_SETTINGS_SCREENSHOT_DIR"

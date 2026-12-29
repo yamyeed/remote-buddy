@@ -28,9 +28,12 @@ def verify(bundle, identifier):
 
 
 if __name__ == '__main__':
+    include_hid_helper = '--include-hid-helper' in sys.argv[1:]
     try:
         verify(ROOT / 'dist/Remote Buddy.app', 'com.zfdang.remote-buddy')
         verify(ROOT / 'dist/RemoteBuddyMic.driver', 'com.zfdang.remote-buddy.mic')
+        if include_hid_helper:
+            verify(ROOT / 'dist/Remote Buddy HID Helper.app', 'com.zfdang.remote-buddy.hid-helper')
     except RuntimeError as error:
         print(error, file=sys.stderr)
         sys.exit(1)

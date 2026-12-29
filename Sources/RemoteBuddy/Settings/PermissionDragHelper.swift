@@ -1,6 +1,7 @@
 import AppKit
 import CoreGraphics
 import Foundation
+import RemoteHIDHelperSupport
 
 struct PermissionDragHelperEnvironment {
     var now: @MainActor () -> Date
@@ -60,6 +61,7 @@ final class PermissionDragHelperController {
     private(set) var activePane: PermissionDragHelperPane?
     private var source: PermissionDragHelperSource = .settings
     private var onPermissionGranted: (() -> Void)?
+    private var customPermissionCheck: (@MainActor (@escaping @MainActor (Bool) -> Void) -> Void)?
     private var generation = UUID()
     private var dragGeneration = UUID()
     private var sessionStartedAt: Date?
@@ -128,10 +130,41 @@ final class PermissionDragHelperController {
         return true
     }
 
+    @discardableResult
+    static func openSystemSettingsForHIDHelper(
+        source: PermissionDragHelperSource,
+        settings: AppSettings,
+        onPermissionGranted: (() -> Void)? = nil
+    ) -> Bool {
+        guard let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent") else {
+            return false
+        }
+        guard NSWorkspace.shared.open(url) else {
+            shared.close(reason: "open_settings_failed")
+            return false
+        }
+        let helperURL = URL(fileURLWithPath: RemoteHIDHelper.installedHelperBundlePath)
+        shared.present(
+            pane: .inputMonitoring,
+            source: source,
+            settings: settings,
+            targetBundleURL: helperURL,
+            customPermissionCheck: { completion in
+                RemoteHIDHelperClient.shared.refreshStatus(restartIfDenied: true) { status in
+                    completion(status.isReady)
+                }
+            },
+            onPermissionGranted: onPermissionGranted
+        )
+        return true
+    }
+
     func present(
         pane: PermissionDragHelperPane,
         source: PermissionDragHelperSource,
         settings: AppSettings,
+        targetBundleURL: URL? = nil,
+        customPermissionCheck: (@MainActor (@escaping @MainActor (Bool) -> Void) -> Void)? = nil,
         onPermissionGranted: (() -> Void)? = nil
     ) {
         guard !environment.isSuppressedEnvironment() else {
@@ -146,20 +179,21 @@ final class PermissionDragHelperController {
 
         // Keep System Settings links clickable after authorization, but omit the drag card
         // once permission is already granted so the UI is not misleading.
-        if environment.isPermissionGranted(pane) {
+        if customPermissionCheck == nil, environment.isPermissionGranted(pane) {
             log("action=skipped result=already_granted pane=\(pane.rawValue) source=\(source.rawValue)")
             return
         }
 
         let localization = LocalizationStore(settings: settings)
         let copy = PermissionDragHelperCopy(localization: localization, pane: pane)
-        let bundleURL = Bundle.main.bundleURL
+        let bundleURL = targetBundleURL ?? Bundle.main.bundleURL
         let newGeneration = UUID()
         let now = environment.now()
         generation = newGeneration
         dragGeneration = UUID()
         activePane = pane
         self.source = source
+        self.customPermissionCheck = customPermissionCheck
         self.onPermissionGranted = onPermissionGranted
         sessionStartedAt = now
         requestedAt = now
@@ -506,6 +540,16 @@ final class PermissionDragHelperController {
         }
         permissionQueryInFlight = true
         let queryGeneration = generation
+        if let customPermissionCheck {
+            customPermissionCheck { [weak self] granted in
+                guard let self, self.generation == queryGeneration else { return }
+                self.permissionQueryInFlight = false
+                if granted {
+                    self.handleGranted()
+                }
+            }
+            return
+        }
         let checkPermission = environment.isPermissionGranted
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let granted = checkPermission(pane)

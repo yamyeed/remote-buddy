@@ -291,6 +291,13 @@ final class HIDRemoteMonitor {
 
     var activeDevice: IOHIDDevice?
     var probedDevices: [IOHIDDevice] = []
+    let helperClient: RemoteHIDHelperClient
+    let airMouseForwarder = AirMouseEventForwarder()
+    var activeHelperEntryID: UInt64?
+    var activeHelperSessionToken: String?
+    var pendingActivateEntryID: UInt64?
+    var pendingActivateToken: String?
+    var probedHelperSessions: [UInt64: (device: IOHIDDevice, token: String)] = [:]
     var cachedDeviceMetadata: [ObjectIdentifier: CachedDeviceMetadata] = [:]
     var deviceFingerprint: String?
     var profileID: UUID?
@@ -390,8 +397,10 @@ final class HIDRemoteMonitor {
         appSwitcherOwnedKeyStatePoster: KeyboardInjector.AppSwitcherSession.OwnedKeyStatePoster? = nil,
         appSwitcherHUDVisible: (() -> Bool?)? = nil,
         appSwitcherCoordinator: HIDAppSwitcherCoordinator? = nil,
-        switcherOwnerToken: UUID = UUID()
+        switcherOwnerToken: UUID = UUID(),
+        helperClient: RemoteHIDHelperClient = .shared
     ) {
+        self.helperClient = helperClient
         self.switcherOwnerToken = switcherOwnerToken
         self.settings = settings
         self.enabledFamilies = enabledFamilies
@@ -619,15 +628,24 @@ final class HIDRemoteMonitor {
         if hasIOKitResources {
             diagnosticLogger("HID TEARDOWN phase=begin devices=\(closingDeviceCount) manager=\(manager != nil)")
         }
-        probedDevices.forEach {
-            IOHIDDeviceClose($0, IOOptionBits(kIOHIDOptionsTypeNone))
+        airMouseForwarder.releaseAllButtons()
+        for (entryID, session) in probedHelperSessions {
+            helperClient.releaseInterface(entryID: entryID, sessionToken: session.token)
         }
+        probedHelperSessions.removeAll()
         probedDevices.removeAll()
         cachedDeviceMetadata.removeAll()
-        if let activeDevice {
-            IOHIDDeviceClose(activeDevice, IOOptionBits(kIOHIDOptionsTypeNone))
-            self.activeDevice = nil
+        if let entryID = activeHelperEntryID, let token = activeHelperSessionToken {
+            helperClient.releaseInterface(entryID: entryID, sessionToken: token)
         }
+        if let entryID = pendingActivateEntryID, let token = pendingActivateToken {
+            helperClient.releaseInterface(entryID: entryID, sessionToken: token)
+        }
+        activeHelperEntryID = nil
+        activeHelperSessionToken = nil
+        pendingActivateEntryID = nil
+        pendingActivateToken = nil
+        activeDevice = nil
         deviceFingerprint = nil
         deviceAccessMode = nil
         guard let manager else { return }
@@ -673,6 +691,14 @@ final class HIDRemoteMonitor {
 
     nonisolated static func locationID(for device: IOHIDDevice) -> UInt32? {
         (IOHIDDeviceGetProperty(device, kIOHIDLocationIDKey as CFString) as? NSNumber)?.uint32Value
+    }
+
+    nonisolated static func registryEntryID(for device: IOHIDDevice) -> UInt64 {
+        let service = IOHIDDeviceGetService(device)
+        guard service != IO_OBJECT_NULL else { return 0 }
+        var entryID: UInt64 = 0
+        IORegistryEntryGetRegistryEntryID(service, &entryID)
+        return entryID
     }
 
     nonisolated static func isLocationAllowed(

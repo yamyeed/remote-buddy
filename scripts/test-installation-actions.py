@@ -227,13 +227,22 @@ class InstallationActionsTests(unittest.TestCase):
         shutil.copy2(self.library, staging / self.library.name)
         paths = [('/Applications/Remote Buddy.app', 'new.app', 'com.zfdang.remote-buddy'),
                  ('/Library/Audio/Plug-Ins/HAL/RemoteBuddyMic.driver', 'new.driver', 'com.zfdang.remote-buddy.mic'),
+                 ('/Library/Application Support/RemoteBuddy/Remote Buddy HID Helper.app', 'new.helper.app', 'com.zfdang.remote-buddy.hid-helper'),
                  ('/Applications/Voice Input Buddy.app', 'old.app', 'com.zfdang.voice-input-buddy'),
                  ('/Library/Audio/Plug-Ins/HAL/VoiceInputBuddyMic.driver', 'old.driver', 'com.zfdang.voice-input-buddy.mic')]
         source = (SCRIPTS / 'uninstaller/uninstall-system.sh').read_text()
         for original, name, identifier in paths:
             self.bundle(self.root / name, identifier)
             source = source.replace(original, str(self.root / name))
+        source = source.replace(
+            '/Library/LaunchDaemons/com.zfdang.remote-buddy.hid-helper.plist',
+            str(self.root / 'hid-helper.plist'),
+        ).replace(
+            "hid_support_dir='/Library/Application Support/RemoteBuddy'",
+            f"hid_support_dir='{self.root / 'hid-support'}'",
+        )
         for original, name, body in [('/usr/bin/id', 'id', 'echo 0'),
+                                     ('/bin/launchctl', 'launchctl', 'exit 0'),
                                      ('/usr/sbin/pkgutil', 'pkgutil', 'exit 0'),
                                      ('/usr/bin/pgrep', 'pgrep', 'exit 1')]:
             tool = staging / name
@@ -247,12 +256,13 @@ class InstallationActionsTests(unittest.TestCase):
         info.write_bytes(plistlib.dumps({'CFBundleIdentifier': 'com.zfdang.remote-buddy'}))
         result = subprocess.run(['bash', str(script)], capture_output=True)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertTrue(all(not (self.root / name).exists() for _, name, _ in paths[:2]))
-        self.assertTrue(all((self.root / name).exists() for _, name, _ in paths[2:]))
+        self.assertTrue(all(not (self.root / name).exists() for _, name, _ in paths[:3]))
+        self.assertTrue(all((self.root / name).exists() for _, name, _ in paths[3:]))
 
     def test_removed_driver_reports_restart_without_failing_when_daemon_already_exited(self):
         app = self.bundle(self.root / 'test.app', 'com.zfdang.remote-buddy')
         driver = self.bundle(self.root / 'test.driver', 'com.zfdang.remote-buddy.mic')
+        hid_helper = self.bundle(self.root / 'test.helper.app', 'com.zfdang.remote-buddy.hid-helper')
         staging = self.root / 'uninstall'; staging.mkdir()
         shutil.copy2(self.library, staging / self.library.name)
         source = (SCRIPTS / 'uninstaller/uninstall-system.sh').read_text().replace(
@@ -260,7 +270,18 @@ class InstallationActionsTests(unittest.TestCase):
             '/Library/Audio/Plug-Ins/HAL/VoiceInputBuddyMic.driver', str(self.root / 'missing-old.driver'))
         source = source.replace("app='/Applications/Remote Buddy.app'", f"app='{app}'")
         source = source.replace("driver='/Library/Audio/Plug-Ins/HAL/RemoteBuddyMic.driver'", f"driver='{driver}'")
+        source = source.replace(
+            "hid_helper='/Library/Application Support/RemoteBuddy/Remote Buddy HID Helper.app'",
+            f"hid_helper='{hid_helper}'",
+        ).replace(
+            "hid_plist='/Library/LaunchDaemons/com.zfdang.remote-buddy.hid-helper.plist'",
+            f"hid_plist='{self.root / 'missing-hid-helper.plist'}'",
+        ).replace(
+            "hid_support_dir='/Library/Application Support/RemoteBuddy'",
+            f"hid_support_dir='{self.root / 'missing-hid-support'}'",
+        )
         for original, name, body in [('/usr/bin/id', 'id', 'echo 0'),
+                                     ('/bin/launchctl', 'launchctl', 'exit 0'),
                                      ('/usr/sbin/pkgutil', 'pkgutil', 'exit 0'),
                                      ('/usr/bin/pgrep', 'pgrep', 'exit 0'),
                                      ('/usr/bin/killall', 'killall', 'exit 1')]:

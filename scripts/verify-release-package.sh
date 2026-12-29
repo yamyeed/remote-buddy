@@ -16,18 +16,26 @@ component="$work/expanded/RemoteBuddyPayload.pkg"
 test -s "$work/expanded/Resources/ReadMe.html"
 app="$component/Payload/Applications/Remote Buddy.app"
 driver="$component/Payload/Library/Audio/Plug-Ins/HAL/RemoteBuddyMic.driver"
+hid_helper="$component/Payload/Library/Application Support/RemoteBuddy/Remote Buddy HID Helper.app"
+hid_plist="$component/Payload/Library/LaunchDaemons/com.zfdang.remote-buddy.hid-helper.plist"
 test -s "$app/Contents/MacOS/RemoteBuddy"
 test -s "$driver/Contents/MacOS/RemoteBuddyMic"
+test -s "$hid_helper/Contents/MacOS/RemoteBuddyHIDHelper"
+test -s "$hid_plist"
 test -x "$component/Scripts/postinstall"
 cmp "$root/scripts/app-package/postinstall" "$component/Scripts/postinstall"
 cmp "$root/scripts/driver-package/postinstall" "$component/Scripts/driver-postinstall"
 cmp "$root/scripts/driver-package/preinstall" "$component/Scripts/preinstall"
+cmp "$root/scripts/hid-helper-package/preinstall" "$component/Scripts/hid-helper-preinstall"
+cmp "$root/scripts/hid-helper-package/postinstall" "$component/Scripts/hid-helper-postinstall"
 cmp "$root/scripts/installation-common.sh" "$component/Scripts/installation-common.sh"
 python3 "$root/scripts/verify-onboarding-resources.py" "$app/Contents/Resources"
 codesign --verify --deep --strict "$app"
 codesign --verify --deep --strict "$driver"
+codesign --verify --deep --strict "$hid_helper"
 [[ "$(lipo -archs "$app/Contents/MacOS/RemoteBuddy")" == "$BUILD_ARCH" ]]
 [[ "$(lipo -archs "$driver/Contents/MacOS/RemoteBuddyMic")" == "$BUILD_ARCH" ]]
+[[ "$(lipo -archs "$hid_helper/Contents/MacOS/RemoteBuddyHIDHelper")" == "$BUILD_ARCH" ]]
 [[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app/Contents/Info.plist")" == "$RELEASE_COMMIT_COUNT" ]]
 [[ "$(/usr/libexec/PlistBuddy -c 'Print :BuddyReleaseVersion' "$app/Contents/Info.plist")" == "$RELEASE_TAG" ]]
-echo 'Verified architecture-specific app, HAL driver, version and installation scripts.'
+echo 'Verified architecture-specific app, HAL driver, HID helper, version and installation scripts.'

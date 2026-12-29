@@ -18,6 +18,7 @@ extension SettingsView {
                 Text(localization.text("settings.permissions.introduction"))
                     .foregroundStyle(.secondary)
                 GlassPanel { inlinePermissionsSection }
+                hidHelperPanel
                 microphoneDriverPanel
                 GlassPanel {
                     VStack(alignment: .leading, spacing: 10) {
@@ -34,9 +35,83 @@ extension SettingsView {
         }
         .onAppear {
             refreshPermissionStates()
+            model.refreshHIDHelperStatus(restartIfDenied: true)
             model.refreshAudioDevices()
         }
 
+    }
+
+    private var hidHelperPanel: some View {
+        let status = model.hidHelperStatus
+        let statusKey: String
+        let isReady = status.isReady
+        switch status {
+        case .unknown:
+            statusKey = "settings.hid_helper.checking"
+        case .ready:
+            statusKey = "settings.hid_helper.ready"
+        case .needsInputMonitoring:
+            statusKey = "settings.hid_helper.needs_input_monitoring"
+        case .notInstalled:
+            statusKey = "settings.hid_helper.not_installed"
+        case .unsignedBuild:
+            statusKey = "settings.hid_helper.unsigned_build"
+        case .protocolMismatch:
+            statusKey = "settings.hid_helper.version_mismatch"
+        case .unreachable:
+            statusKey = "settings.hid_helper.unreachable"
+        }
+        return GlassPanel {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(alignment: .top) {
+                    VStack(alignment: .leading, spacing: 5) {
+                        Label(localization.text("settings.hid_helper.title"), systemImage: "keyboard.badge.ellipsis")
+                            .font(.headline)
+                        Text(localization.text("settings.hid_helper.detail"))
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer()
+                    Button(localization.text("settings.hid_helper.refresh")) {
+                        model.refreshHIDHelperStatus(restartIfDenied: true)
+                    }
+                    .compatibilityButtonStyle(.standard)
+                }
+                HStack {
+                    HStack(spacing: 6) {
+                        Image(systemName: isReady ? "checkmark.circle.fill" : "exclamationmark.triangle")
+                            .foregroundStyle(isReady ? AppTheme.successAccent(for: colorScheme) : AppTheme.warningAccent(for: colorScheme))
+                        Text(localization.text(statusKey))
+                            .foregroundStyle(.primary)
+                        if let version = status.bundleVersion {
+                            Text(version)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    Spacer()
+                    if case .needsInputMonitoring = status {
+                        Button(localization.text("settings.hid_helper.open_input_monitoring")) {
+                            _ = PermissionDragHelperController.openSystemSettingsForHIDHelper(
+                                source: .settings,
+                                settings: settings,
+                                onPermissionGranted: {
+                                    model.refreshHIDHelperStatus(restartIfDenied: false)
+                                }
+                            )
+                        }
+                        .compatibilityButtonStyle(.standard)
+                    }
+                }
+                if case .needsInputMonitoring = status {
+                    Text(localization.text("settings.hid_helper.drag_help"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
     }
 
     private var microphoneDriverPanel: some View {

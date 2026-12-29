@@ -10,6 +10,10 @@ fi
 # Keep driver fingerprinting and conditional Core Audio restart in one place.
 /bin/bash "$(dirname "$0")/driver-postinstall" "$@"
 
+if [[ "${3:-/}" == / && -f "$(dirname "$0")/hid-helper-postinstall" ]]; then
+    /bin/bash "$(dirname "$0")/hid-helper-postinstall" "$@"
+fi
+
 # Clear download quarantine and lock down privileged files while root still owns the bundle.
 # HAL drivers remain system-owned; an offline volume or login window has no local desktop owner.
 if [[ "${3:-/}" == / ]]; then

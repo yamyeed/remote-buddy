@@ -1689,3 +1689,16 @@
 "mapping.key.description" = "Choose what this button does for each gesture.";
 "mapping.key.singleClickDescription" = "Choose what a single press of this button does.";
 "mapping.behavior" = "Gesture behavior";
+"button_mapping.error.hid_helper_required" = "Remote Buddy HID Helper must be installed and granted Input Monitoring permission.";
+"settings.hid_helper.title" = "Remote Buddy HID Helper";
+"settings.hid_helper.detail" = "Exclusively accesses remote button and air-mouse interfaces on macOS so remapped or disabled keys do not also trigger system actions.";
+"settings.hid_helper.ready" = "Installed and authorized for Input Monitoring";
+"settings.hid_helper.checking" = "Checking Remote Buddy HID Helper status…";
+"settings.hid_helper.needs_input_monitoring" = "Installed; waiting for Input Monitoring permission";
+"settings.hid_helper.not_installed" = "Not installed; reinstall with the latest .pkg installer";
+"settings.hid_helper.unsigned_build" = "Current build is not signed with the pinned certificate";
+"settings.hid_helper.version_mismatch" = "Installed helper protocol version does not match the app; reinstall with the latest .pkg installer";
+"settings.hid_helper.unreachable" = "Unable to connect to Remote Buddy HID Helper";
+"settings.hid_helper.open_input_monitoring" = "Open Input Monitoring & Drag Helper";
+"settings.hid_helper.refresh" = "Refresh Status";
+"settings.hid_helper.drag_help" = "Click the button, drag Remote Buddy HID Helper from the helper card into Input Monitoring, and turn it on. It restarts automatically once granted.";

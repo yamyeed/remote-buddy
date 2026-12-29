@@ -726,6 +726,7 @@ extension HIDRemoteMonitor {
     }
 
     func clearTransientInputState(emitEmptyActiveButtons: Bool) {
+        airMouseForwarder.releaseAllButtons()
         KeyboardInjector.cancelPendingShortcutSequence(ownerID: switcherOwnerToken)
         googleIndexedReportsIncludeID = false
         onInputReset?(profileID)

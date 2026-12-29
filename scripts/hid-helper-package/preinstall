@@ -1,0 +1,4 @@
+#!/bin/bash
+set -euo pipefail
+/bin/launchctl bootout system/com.zfdang.remote-buddy.hid-helper 2>/dev/null || true
+exit 0

@@ -14,13 +14,27 @@ let package = Package(
     targets: [
         .executableTarget(
             name: "RemoteBuddy",
-            dependencies: ["ClipboardSnapshotSupport", .product(name: "Sparkle", package: "Sparkle")],
+            dependencies: [
+                "ClipboardSnapshotSupport",
+                "RemoteHIDHelperSupport",
+                .product(name: "Sparkle", package: "Sparkle"),
+            ],
             path: "Sources/RemoteBuddy",
             swiftSettings: [.enableUpcomingFeature("StrictConcurrency")]
         ),
         .target(name: "ClipboardSnapshotSupport"),
         .executableTarget(name: "ClipboardSnapshotService", dependencies: ["ClipboardSnapshotSupport"], exclude: ["Info.plist"]),
-        .testTarget(name: "RemoteBuddyTests", dependencies: ["RemoteBuddy"], path: "Tests/RemoteBuddyTests"),
+        .target(name: "RemoteHIDHelperSupport"),
+        .executableTarget(
+            name: "RemoteBuddyHIDHelper",
+            dependencies: ["RemoteHIDHelperSupport"],
+            exclude: ["Info.plist", "com.zfdang.remote-buddy.hid-helper.plist"]
+        ),
+        .testTarget(
+            name: "RemoteBuddyTests",
+            dependencies: ["RemoteBuddy", "RemoteHIDHelperSupport"],
+            path: "Tests/RemoteBuddyTests"
+        ),
     ],
     swiftLanguageModes: [.v5]
 )
