@@ -427,6 +427,7 @@ struct CustomApplicationIntegrationTests {
             "ChatGPT",
             "Claude",
             "DeepSeek Harness",
+            "Gemini",
             "Hermes",
             "Slack",
             "WorkBuddy",

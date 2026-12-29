@@ -1105,6 +1105,7 @@
 "application_integration.weChat.detail" = "The message box in the current conversation.";
 "application_integration.claude.detail" = "The input in the current chat or project.";
 "application_integration.deepSeek.detail" = "The message box in the current session or task.";
+"application_integration.gemini.detail" = "The message box in the current conversation.";
 "application_integration.workBuddy.detail" = "The message box in the current conversation or new task.";
 "application_integration.hermes.detail" = "The message box in the current conversation.";
 "application_integration.zCode.detail" = "The message box in the current conversation.";

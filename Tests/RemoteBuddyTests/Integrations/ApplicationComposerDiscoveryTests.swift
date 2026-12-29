@@ -558,6 +558,7 @@ extension ApplicationIntegrationTests {
             (.chatGPT, candidate("Ask anything")), (.antigravity, candidate("Message input")),
             (.claude, candidate("Write your prompt to Claude")),
             (.deepSeek, candidate("Message or run a task, / commands, @ files or sessions")),
+            (.gemini, candidate("Ask Gemini")),
             (.zCode, candidate("Ask ZCode anything, @ to add context, / for commands or capabilities")),
             (.weChat, candidate(identifier: "chat_input_field")),
         ]
@@ -621,10 +622,11 @@ extension ApplicationIntegrationTests {
         #expect(!KeyboardInjector.workBuddyComposerControlsMatch(["发送", "语音输入"]))
     }
 
-    @Test(arguments: [ApplicationIntegration.claude, .deepSeek, .workBuddy, .hermes, .zCode])
+    @Test(arguments: [ApplicationIntegration.claude, .deepSeek, .gemini, .workBuddy, .hermes, .zCode])
     func newDesktopIntegrationsSelectOnlyTheirVerifiedComposer(app: ApplicationIntegration) {
         let label = switch app {
         case .deepSeek: "Message or run a task, / commands, @ files or sessions"
+        case .gemini: "Ask Gemini"
         case .hermes: "Message Hermes"
         case .zCode: "Ask ZCode anything, @ to add context, / for commands or capabilities"
         default: "Write your prompt to Claude"
@@ -636,7 +638,7 @@ extension ApplicationIntegrationTests {
         }
         #expect(ApplicationIntegration.matching(app.bundleIdentifier) == app)
         #expect(KeyboardInjector.integratedComposerScore(field, integration: app, windowFrame: window) == 400)
-        for other in [ApplicationIntegration.claude, .deepSeek, .workBuddy, .hermes, .zCode] where other != app {
+        for other in [ApplicationIntegration.claude, .deepSeek, .gemini, .workBuddy, .hermes, .zCode] where other != app {
             #expect(KeyboardInjector.integratedComposerScore(field, integration: other, windowFrame: window) == nil)
         }
         for invalid in [candidate(), candidate("composer"), candidate("Search " + label),
@@ -662,11 +664,12 @@ extension ApplicationIntegrationTests {
             click: { _, _ in Issue.record("Ambiguous composers must not click"); return true }))
     }
 
-    @Test(arguments: [ApplicationIntegration.claude, .deepSeek, .workBuddy, .hermes, .zCode])
+    @Test(arguments: [ApplicationIntegration.claude, .deepSeek, .gemini, .workBuddy, .hermes, .zCode])
     func newDesktopComposerClicksRequireHitTestAndConfirmedFocus(app: ApplicationIntegration) {
         let field: KeyboardInjector.AccessibilityTextCandidate = switch app {
         case .claude: candidate("Write your prompt to Claude")
         case .deepSeek: candidate("Message or run a task, / commands, @ files or sessions")
+        case .gemini: candidate("问问 Gemini")
         case .hermes: candidate("", description: "Message Hermes")
         case .zCode: candidate("向 ZCode 提问，使用 @ 添加上下文，使用 / 选择命令或能力")
         default: candidate(workBuddyControls: true)
@@ -723,10 +726,10 @@ extension ApplicationIntegrationTests {
             }
             localization.select(.simplifiedChinese)
             #expect(AppIntegrationCatalog.sortedDefinitions(using: localization).map(\.integration) ==
-                [.weChat, .antigravity, .chatGPT, .claude, .deepSeek, .hermes, .workBuddy, .zCode])
+                [.weChat, .antigravity, .chatGPT, .claude, .deepSeek, .gemini, .hermes, .workBuddy, .zCode])
             localization.select(.english)
             #expect(AppIntegrationCatalog.sortedDefinitions(using: localization).map(\.integration) ==
-                [.antigravity, .chatGPT, .claude, .deepSeek, .hermes, .weChat, .workBuddy, .zCode])
+                [.antigravity, .chatGPT, .claude, .deepSeek, .gemini, .hermes, .weChat, .workBuddy, .zCode])
         }
     }
 

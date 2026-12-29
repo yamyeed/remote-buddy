@@ -150,6 +150,7 @@ enum AppIntegrationCatalog {
         ChatGptIntegration.definition,
         ClaudeIntegration.definition,
         DeepSeekIntegration.definition,
+        GeminiIntegration.definition,
         WorkBuddyIntegration.definition,
         HermesIntegration.definition,
         ZCodeIntegration.definition

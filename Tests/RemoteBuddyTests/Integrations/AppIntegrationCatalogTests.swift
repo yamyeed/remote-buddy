@@ -119,6 +119,21 @@ struct AppIntegrationCatalogTests {
         #expect(KeyboardInjector.integratedComposerScore(
             liveZCodeComposer, integration: .zCode, windowFrame: zCodeWindow
         ) == 400)
+        #expect(AppIntegrationCatalog.definition(for: .gemini).bundleIdentifier == "com.google.GeminiMacOS")
+        #expect(AppIntegrationCatalog.definition(for: .gemini).focus.verifiedTextAreaLabels.contains("ask gemini"))
+        #expect(AppIntegrationCatalog.definition(for: .gemini).focus.verifiedTextAreaLabels.contains("问问 gemini"))
+        #expect(AppIntegrationCatalog.definition(for: .gemini).focus.verifiedTextAreaLabelPrefixes.contains("enter your prompt for gemini"))
+        #expect(AppIntegrationCatalog.definition(for: .gemini).focus.verifiedOnly)
+        let geminiWindow = CGRect(x: 0, y: 0, width: 1200, height: 800)
+        let liveGeminiComposer = KeyboardInjector.AccessibilityTextCandidate(
+            role: "AXTextArea", identifier: "", title: "", description: "",
+            help: "输入给 Gemini 的提示。输入 @ 可指定使用关联应用、skill 等。",
+            placeholder: "问问 Gemini", context: "",
+            frame: CGRect(x: 300, y: 650, width: 600, height: 90), enabled: true
+        )
+        #expect(KeyboardInjector.integratedComposerScore(
+            liveGeminiComposer, integration: .gemini, windowFrame: geminiWindow
+        ) == 400)
         #expect(AppIntegrationCatalog.normalizedLabel("Write your draft…") == "write your draft")
         #expect(AppIntegrationCatalog.containsHint(AppIntegrationCatalog.commonComposerHints, in: "Message input"))
         #expect(AppIntegrationCatalog.isExcludedComposerText("search field"))
