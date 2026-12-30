@@ -1359,7 +1359,7 @@
 
 // Opt-in G9N9N Bluetooth logging profile compatibility
 "g9n9n.btle_log.toggle" = "Enable Bluetooth log key recovery (requires .mobileconfig profile)";
-"g9n9n.btle_log.subtitle" = "Off by default. Optional workaround for Google remotes (such as G9N9N batches 0x011B / FW 26.7 / 26.0 or GY3LE) whose short HID reports are dropped by macOS BTLEServer, unlocking all 14 ordinary buttons.";
+"g9n9n.btle_log.subtitle" = "Off by default. If voice works but other buttons do not, install the profile and enable recovery for your configured Google remote. Supports short reports and padded G9N9N reports without native HID.";
 "g9n9n.btle_log.status.installed" = "Bluetooth logging profile installed";
 "g9n9n.btle_log.status.not_installed" = "Bluetooth logging profile not detected";
 "g9n9n.btle_log.status.unknown" = "Unable to confirm system logging profile status (possibly due to query permissions); log reading stays disabled until confirmed. Click Recheck after installing.";

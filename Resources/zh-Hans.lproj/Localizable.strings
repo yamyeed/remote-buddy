@@ -1361,7 +1361,7 @@
 
 // Opt-in G9N9N Bluetooth logging profile compatibility
 "g9n9n.btle_log.toggle" = "启用蓝牙日志全键兼容（需安装 .mobileconfig 描述文件）";
-"g9n9n.btle_log.subtitle" = "默认关闭。适用于被 macOS BTLEServer 丢弃短报文的 Google 遥控器（如 G9N9N 0x011B / FW 26.7 / 26.0 批次或部分 GY3LE），开启并安装描述文件后可解锁全部 14 颗普通按键。";
+"g9n9n.btle_log.subtitle" = "默认关闭。如果 Google 遥控器只有语音键可用，可安装描述文件并启用兼容。支持短报文，也支持未建立原生 HID 的 G9N9N 补零报文。";
 "g9n9n.btle_log.status.installed" = "蓝牙日志描述文件已安装";
 "g9n9n.btle_log.status.not_installed" = "未检测到蓝牙日志描述文件";
 "g9n9n.btle_log.status.unknown" = "当前无法确认系统级描述文件状态（可能受查询权限或系统响应限制），日志读取保持未启用；请确认已安装后点击「重新检测」。";
